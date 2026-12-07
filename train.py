@@ -25,14 +25,15 @@ def evaluate(m):
     return result
 before=evaluate(model)
 (out/"before.json").write_text(json.dumps(before,ensure_ascii=False,indent=2))
-model=get_peft_model(model,LoraConfig(r=8,lora_alpha=16,target_modules=["q_proj","v_proj"],task_type="CAUSAL_LM"))
+model=get_peft_model(model,LoraConfig(r=8,lora_alpha=16,target_modules=["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"],task_type="CAUSAL_LM"))
 model.print_trainable_parameters()
-pairs=[(f"Сколько будет {a} + {b}? Ответь числом.",str(a+b)) for a in range(1,21) for b in range(1,21)]
-pairs += [("Назови столицу Франции.","Париж."),("Для чего нужна стиральная машина?","Для стирки одежды."),("Что такое снег?","Снег — это осадки в виде кристаллов льда."),("Зачем нужен термометр?","Для измерения температуры.")]
+from dataset import build
+pairs=build()
 random.shuffle(pairs)
+(out/"dataset.json").write_text(json.dumps(pairs,ensure_ascii=False,indent=2))
 model.train()
-opt=torch.optim.AdamW((p for p in model.parameters() if p.requires_grad),lr=2e-4)
-for i,(q,a) in enumerate(pairs[:64]):
+opt=torch.optim.AdamW((p for p in model.parameters() if p.requires_grad),lr=1e-4)
+for i,(q,a) in enumerate(pairs):
     p=tok(prompt(q),add_special_tokens=False).input_ids
     full=tok(tok.apply_chat_template([{"role":"user","content":q},{"role":"assistant","content":a}],tokenize=False),add_special_tokens=False).input_ids
     assert full[:len(p)]==p and len(full)>len(p), "chat template mismatch"
@@ -40,6 +41,8 @@ for i,(q,a) in enumerate(pairs[:64]):
     opt.zero_grad()
     loss=model(input_ids=x,labels=labels,use_cache=False).loss
     loss.backward(); opt.step()
-    print(i,float(loss.detach()),flush=True)
+    if i%20==0: print(i,float(loss.detach()),flush=True)
 model.save_pretrained(out/"adapter")
-(out/"after.json").write_text(json.dumps(evaluate(model),ensure_ascii=False,indent=2))
+after=evaluate(model)
+(out/"after.json").write_text(json.dumps(after,ensure_ascii=False,indent=2))
+print(json.dumps({"before":before,"after":after},ensure_ascii=False),flush=True)
