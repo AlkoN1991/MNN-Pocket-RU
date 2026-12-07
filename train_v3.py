@@ -32,9 +32,8 @@ def evaluate(m,stage):
     (out/f"{stage}.json").write_text(json.dumps(rows,ensure_ascii=False,indent=2))
     print(stage,"exact matches",sum(x["exact_match"] for x in rows),"/",len(rows),flush=True)
     print(json.dumps(rows[:5],ensure_ascii=False),flush=True)
-evaluate(model,"before")
 # Open Russian instruction corpus; fail explicitly if unavailable.
-ds=load_dataset("IlyaGusev/ru_turbo_alpaca",split="train",streaming=True)
+ds=load_dataset("IlyaGusev/ru_turbo_alpaca",split="train",streaming=True,trust_remote_code=True)
 pairs=[]
 blocked={q.casefold().strip() for q,_ in tests}
 for row in ds.shuffle(seed=42,buffer_size=2000):
@@ -49,6 +48,7 @@ assert len(pairs)>=1000, f"Insufficient usable rows: {len(pairs)}"
 pairs=list(dict.fromkeys(pairs+build()))
 rng.shuffle(pairs)
 (out/"dataset_stats.json").write_text(json.dumps({"source":"IlyaGusev/ru_turbo_alpaca","unique_pairs":len(pairs)},indent=2))
+evaluate(model,"before")
 model=get_peft_model(model,LoraConfig(r=8,lora_alpha=16,target_modules=["q_proj","k_proj","v_proj","o_proj","gate_proj","up_proj","down_proj"],task_type="CAUSAL_LM"))
 opt=torch.optim.AdamW((p for p in model.parameters() if p.requires_grad),lr=5e-5)
 model.train()
