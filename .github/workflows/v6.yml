@@ -1,0 +1,36 @@
+name: Mixed replay experiment v6
+on:
+  push:
+    branches: [experiment/v6-mixed-replay]
+    paths:
+      - train_v6.py
+      - .github/workflows/v6.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install transformers==4.57.6 peft==0.22.0 accelerate
+      - uses: actions/download-artifact@v4
+        with:
+          name: v4-results
+          run-id: 48042286937
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: previous
+      - run: test -f previous/adapter/adapter_model.safetensors
+      - run: python -m py_compile train_v6.py && python -u train_v6.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v6-results
+          if-no-files-found: error
+          path: results/
+          retention-days: 14
