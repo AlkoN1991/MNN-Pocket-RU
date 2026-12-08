@@ -1,0 +1,35 @@
+name: Russian instruction v4
+on:
+  push:
+    paths:
+      - train_v4.py
+      - .github/workflows/v4.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 165
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install transformers==4.57.6 peft==0.22.0 accelerate 'datasets==3.6.0' zstandard jsonlines
+      - uses: actions/download-artifact@v4
+        with:
+          name: v3-results
+          run-id: 47894662970
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: previous
+      - run: test -f previous/adapter/adapter_model.safetensors
+      - run: python -m py_compile train_v4.py && python -u train_v4.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v4-results
+          path: results/
+          retention-days: 14
