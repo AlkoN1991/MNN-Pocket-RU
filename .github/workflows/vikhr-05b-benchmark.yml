@@ -1,0 +1,46 @@
+name: Vikhr 0.5B GGUF server benchmark
+on:
+  push:
+    branches: [experiment/vikhr-05b-gguf]
+    paths: [benchmark_vikhr_05b.py, .github/workflows/vikhr-05b-benchmark.yml]
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and verify CPU runtime and model
+        run: |
+          set -euo pipefail
+          curl -fLSs --retry 3 --max-time 180 https://github.com/ggml-org/llama.cpp/releases/download/b8500/llama-b8500-bin-ubuntu-x64.tar.gz -o llama.tar.gz
+          echo 'f143ec751cc9cb5b2276305dd7264d02d95cb8f825e1b914a18d8cc08f1a0039  llama.tar.gz' | sha256sum -c -
+          mkdir llama && tar -xzf llama.tar.gz -C llama
+          curl -fLSs --retry 3 --max-time 240 https://huggingface.co/Vikhrmodels/Vikhr-Qwen-2.5-0.5B-instruct-GGUF/resolve/main/Vikhr-Qwen-2.5-0.5B-instruct-Q4_K_M.gguf -o vikhr.gguf
+          echo '8f45f00da2bcd70205461639e978db7c8245e205c8604cfe2ab7f5430506bf32  vikhr.gguf' | sha256sum -c -
+      - name: Test all suites on two CPU threads
+        run: |
+          set -euo pipefail
+          mkdir -p results
+          BIN=$(find "$PWD/llama" -type f -name llama-server -print -quit)
+          test -x "$BIN"
+          export LD_LIBRARY_PATH="$(dirname "$BIN")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          "$BIN" --model "$PWD/vikhr.gguf" --alias vikhr --host 127.0.0.1 --port 18087 --threads 2 --threads-batch 2 --parallel 1 --ctx-size 1024 --n-gpu-layers 0 > server.log 2>&1 &
+          export LLAMA_BENCH_PID=$!
+          cleanup() { kill "$LLAMA_BENCH_PID" 2>/dev/null || true; wait "$LLAMA_BENCH_PID" 2>/dev/null || true; }
+          trap cleanup EXIT
+          for attempt in $(seq 1 75); do
+            if curl -fs http://127.0.0.1:18087/health >/dev/null; then break; fi
+            if ! kill -0 "$LLAMA_BENCH_PID" 2>/dev/null; then tail -n 70 server.log; exit 1; fi
+            sleep 1
+          done
+          if ! curl -fs http://127.0.0.1:18087/health >/dev/null; then tail -n 70 server.log; exit 1; fi
+          python -m py_compile benchmark_vikhr_05b.py
+          if ! python -u benchmark_vikhr_05b.py; then tail -n 70 server.log; exit 1; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vikhr-05b-gguf-results
+          path: results/
+          if-no-files-found: error
+          retention-days: 14
